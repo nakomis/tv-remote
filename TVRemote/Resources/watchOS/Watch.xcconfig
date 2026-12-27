@@ -1,0 +1,6 @@
+// The token for the TV service. It is a secret and this repository is public, so
+// the real value lives in Watch.local.xcconfig, which git ignores and
+// scripts/fetch-watch-token.sh writes. Without it the app builds, but the
+// service turns it away.
+TV_SERVICE_TOKEN =
+#include? "Watch.local.xcconfig"

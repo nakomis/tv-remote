@@ -68,7 +68,7 @@
         <mxCell id="e8" value="wakes the set" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;fontSize=11;strokeColor=#b85450;" edge="1" parent="1" source="nic" target="svc">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="e9" value="ws://…:3000&#10;JSON over WebSocket" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;fontSize=11;startArrow=classic;startFill=1;strokeColor=#6c8ebf;" edge="1" parent="1" source="ssap" target="svc">
+        <mxCell id="e9" value="wss://…:3001&#10;JSON over WebSocket" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;fontSize=11;startArrow=classic;startFill=1;strokeColor=#6c8ebf;" edge="1" parent="1" source="ssap" target="svc">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
               <mxPoint x="470" y="305" />
@@ -84,6 +84,33 @@
               <mxPoint x="330" y="530" />
             </Array>
           </mxGeometry>
+        </mxCell>
+        <mxCell id="watch" value="Apple Watch" style="rounded=1;whiteSpace=wrap;html=1;verticalAlign=top;fillColor=#f5f5f5;strokeColor=#9e9e9e;fontStyle=1;fontSize=14;arcSize=6;" vertex="1" parent="1">
+          <mxGeometry x="40" y="590" width="230" height="140" as="geometry" />
+        </mxCell>
+        <mxCell id="grid" value="3×3 grid and crown&#10;WatchController" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
+          <mxGeometry x="70" y="640" width="170" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="mace" value="Mace" style="rounded=1;whiteSpace=wrap;html=1;verticalAlign=top;fillColor=#f5f5f5;strokeColor=#9e9e9e;fontStyle=1;fontSize=14;arcSize=6;" vertex="1" parent="1">
+          <mxGeometry x="400" y="590" width="200" height="140" as="geometry" />
+        </mxCell>
+        <mxCell id="nginx" value="nginx&#10;home network only" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="420" y="640" width="160" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="rey" value="Rey" style="rounded=1;whiteSpace=wrap;html=1;verticalAlign=top;fillColor=#f5f5f5;strokeColor=#9e9e9e;fontStyle=1;fontSize=14;arcSize=6;" vertex="1" parent="1">
+          <mxGeometry x="720" y="590" width="330" height="140" as="geometry" />
+        </mxCell>
+        <mxCell id="service" value="TV service (server/)&#10;holds its own SSAP connection and key" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1">
+          <mxGeometry x="750" y="640" width="270" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="w1" value="HTTPS + token" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;fontSize=11;" edge="1" parent="1" source="grid" target="nginx">
+          <mxGeometry relative="1" as="geometry"></mxGeometry>
+        </mxCell>
+        <mxCell id="w2" value=":9140" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;fontSize=11;" edge="1" parent="1" source="nginx" target="service">
+          <mxGeometry relative="1" as="geometry"></mxGeometry>
+        </mxCell>
+        <mxCell id="w3" value="SSAP over TLS :3001&#10;and magic packets" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;fontSize=11;startArrow=classic;startFill=1;strokeColor=#6c8ebf;" edge="1" parent="1" source="service" target="tv">
+          <mxGeometry relative="1" as="geometry"></mxGeometry>
         </mxCell>
       </root>
     </mxGraphModel>

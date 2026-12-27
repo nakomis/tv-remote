@@ -83,3 +83,13 @@ jobs:
             -destination 'platform=macOS' \
             CODE_SIGNING_ALLOWED=NO \
             | xcpretty && exit ${PIPESTATUS[0]}
+
+      # Its logic is tested above. There is no token here, and it needs none to build.
+      - name: Build — watchOS
+        run: |
+          xcodebuild build \
+            -project TVRemote.xcodeproj \
+            -scheme TVRemoteWatch \
+            -destination 'generic/platform=watchOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO \
+            | xcpretty && exit ${PIPESTATUS[0]}

@@ -1,4 +1,4 @@
-# tv-remote — an iPhone, iPad and Mac remote for an LG webOS television
+# tv-remote — an iPhone, iPad, Mac and Apple Watch remote for an LG webOS television
 
 I couldn't find my TV remote, so I got Claude to vibe-code one
 
@@ -18,6 +18,7 @@ If you find this useful, please consider buying me a coffee:
   * [Wake-on-LAN, for switching on](#wake-on-lan-for-switching-on)
   * [SSAP, for everything else](#ssap-for-everything-else)
   * [Pairing](#pairing)
+- [The watch](#the-watch)
 - [Repository layout](#repository-layout)
 - [Configuration](#configuration)
 - [The icon](#the-icon)
@@ -45,6 +46,9 @@ there is no cloud service, no account, and nothing leaves the LAN.
 
 Both share the same core. Only the shell around it differs: a navigation stack
 on iOS, a `MenuBarExtra` popover on macOS.
+
+There is also an Apple Watch app, which works differently: see
+[The watch](#the-watch).
 
 Built against an **LG B3 OLED running webOS 23**, but nothing in it is specific
 to that model beyond the defaults in `TVRemote/App/Config.swift`.
@@ -113,6 +117,37 @@ remote the TV returns a `client-key`. That key is kept in the iOS keychain and
 presented on every subsequent connection, which is what stops the prompt
 appearing every time. *Forget pairing* in Settings deletes it.
 
+## The watch
+
+Nine buttons on two pages, after the Stream Deck. Bottom right is always the
+next page. Hold an arrow or a volume button to repeat it. The Digital Crown
+presses whichever buttons are top middle and bottom middle: up and down on the
+first page, volume on the second.
+
+|   |   |   |   |   |   |   |
+|---|---|---|---|---|---|---|
+| Home | ↑ | Exit | | HDMI 4 | Vol + | Power |
+| ← | OK | → | | | Mute | |
+| Back | ↓ | Next | | PS5 | Vol − | Next |
+
+The watch cannot talk to the television directly. watchOS denies WebSockets and
+raw sockets to ordinary apps, leaving only HTTPS, so a small service in
+[`server/`](server/README.md) runs on a machine at home and presses the buttons
+on the watch's behalf. The iPhone is not involved, and can be switched off.
+
+> The watch **simulator** allows WebSockets. Only a real watch shows the limit.
+
+The service wants a token, which is compiled into the watch app from a file git
+ignores. Fetch it once, then build:
+
+```sh
+./scripts/fetch-watch-token.sh
+xcodegen generate
+```
+
+Run the **TVRemoteWatch** scheme on the watch, or **TVRemote** on the iPhone,
+which carries the watch app with it. It works only on the home network.
+
 ## Repository layout
 
 ```
@@ -125,9 +160,13 @@ TVRemote/
     Views/          StatusBadge, PowerControls, VolumeControl, InputPicker, SettingsForm
   iOS/         App entry point and the navigation-stack shell
   macOS/       App entry point and the menu bar popover
+  WatchCore/   The watch's pages, service client and hold-to-repeat
+  watchOS/     App entry point and the 3×3 grid
   Resources/   Info.plists, entitlements, asset catalogue
 TVRemoteTests/ Swift Testing unit tests, run against both platforms
-scripts/       probe.py (poke the TV by hand), build-mac.sh (package the Mac app)
+server/        The service the watch talks to (Node, runs on Rey)
+scripts/       probe.py (poke the TV by hand), build-mac.sh (package the Mac app),
+               fetch-watch-token.sh (the watch's token for the service)
 project.yml    XcodeGen spec; the .xcodeproj is generated, not committed
 ```
 
@@ -207,8 +246,8 @@ xcodegen generate
 open TVRemote.xcodeproj
 ```
 
-Two schemes: **TVRemote** (iPhone/iPad) and **TVRemoteMac** (menu bar). Signing
-is automatic against team `62YFUFBSFX`.
+Three schemes: **TVRemote** (iPhone/iPad), **TVRemoteMac** (menu bar) and
+**TVRemoteWatch**. Signing is automatic against team `62YFUFBSFX`.
 
 From the command line:
 
@@ -300,7 +339,8 @@ xcodebuild test -project TVRemote.xcodeproj -scheme TVRemoteMac \
   -destination 'platform=macOS'
 ```
 
-The same suite runs against both platforms. It covers magic-packet
+The same suite runs against both platforms, and includes the watch app's logic.
+It covers magic-packet
 construction, the settings/override precedence rules, SSAP payload decoding and
 connection-state logic. The socket itself is not unit-tested — that is what
 `scripts/probe.py` is for.
