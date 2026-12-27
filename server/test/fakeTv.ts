@@ -18,6 +18,8 @@ export class FakeTv {
   /** Older webOS sends volume fields at the top level instead of in `volumeStatus`. */
   flatVolume = false;
   refuseConnections = false;
+  /** Some sets answer an unknown key with the prompt rather than an error. */
+  promptForStaleKeys = false;
   /** Requests to these URIs are recorded but never answered. */
   silent = new Set<string>();
   /** While true, replies queue in `held` for the test to release. */
@@ -92,7 +94,11 @@ export class FakeTv {
         this.prompts++;
         reply({ type: 'response', payload: { pairingType: 'PROMPT', returnValue: true } });
       } else if (key !== this.validKey) {
-        return reply({ type: 'error', error: '401 invalid client key', payload: {} });
+        if (!this.promptForStaleKeys) {
+          return reply({ type: 'error', error: '401 invalid client key', payload: {} });
+        }
+        this.prompts++;
+        return reply({ type: 'response', payload: { pairingType: 'PROMPT', returnValue: true } });
       }
       return reply({ type: 'registered', payload: { 'client-key': this.validKey } });
     }
