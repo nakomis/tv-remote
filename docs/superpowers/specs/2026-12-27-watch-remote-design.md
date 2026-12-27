@@ -20,7 +20,7 @@ phone cannot be part of the path.
 ## Non-goals
 
 - Use away from home (decided: home network only).
-- Text entry, app launching, complications, Digital Crown volume.
+- Text entry, app launching, complications.
 - Changing how the existing iPhone and Mac apps reach the TV. They stay direct.
 - The bedroom TV itself, in the first version (decided: "at some point").
 
@@ -72,6 +72,11 @@ Watch --HTTPS--> front door (Mace) --HTTP--> tv-remote service (Rey) --SSAP/WoL-
   about 7 a second. Only one request is in flight at a time, so a slow network
   slows the repeat rather than building a backlog that overshoots after release.
   Release, a failure, or the app leaving the foreground stops it.
+- **Turning the Digital Crown presses the top-middle and bottom-middle buttons of
+  the current page (decided):** volume on page 2, up and down on page 1 for long
+  lists. Proposed: one press per click of the crown, turning up for the top
+  button. At most three clicks wait to be sent and the rest are dropped, so the
+  TV stops soon after the crown does. Reversing discards any still waiting.
 - Other buttons fire once however long they are held. Holding Next is reserved
   for switching TVs (below) and does nothing in the first version.
 - The app reads the state when it opens, after each non-navigation press, and

@@ -282,6 +282,7 @@ struct TVServiceClient: TVService { init(baseURL: URL, token: String, session: U
     private(set) var failureCount: Int                          // drives the failure haptic
     func isEnabled(_ button: PadButton) -> Bool
     @discardableResult func tap(_ button: PadButton) async -> Bool   // false if it failed or was discarded
+    func turnCrown(by clicks: Int) async                        // positive = up; returns when all are sent or dropped
     func refresh() async
     var pollInterval: Duration { get }                          // 5 s, or 2 s while waking
 }
@@ -301,6 +302,7 @@ struct TVServiceClient: TVService { init(baseURL: URL, token: String, session: U
   - A press on page 2 is followed by a refresh; one on page 1 is not.
   - *Review Focus 4:* three taps started together against a slow service arrive in order, never two at once. If the first fails, the other two are discarded and return false.
   - *Review Focus 5:* `end()` during a slow action: that action finishes and no other starts.
+  - Crown: `turnCrown(by: 1)` presses `up` on page 1 and `volume-up` on page 2; `-1` presses `down` and `volume-down`. Ten clicks during one slow request send four in all (that one, then the three allowed to wait). Reversing drops the waiting clicks and then sends the new direction. A failure drops the waiting ones. With the TV off, or none loaded, nothing is sent. A burst on page 2 is followed by one refresh, not one per click.
   - A tap shorter than the delay fires exactly once. A hold fires at once, then repeats after the delay. An action returning false stops it.
 - [ ] **Step 2:** `xcodegen generate`, then the `xcodebuild test` command in `CLAUDE.md`. Expected: FAIL to compile.
 - [ ] **Step 3: Implement.** Messages: `Can't reach the TV service`, `The TV service refused the token`, `The TV is off`, `That didn't work`. `HoldRepeater` ends by setting a flag, not by cancelling its task, which would cancel the request in flight.
@@ -314,7 +316,7 @@ struct TVServiceClient: TVService { init(baseURL: URL, token: String, session: U
 - [ ] **Step 1: Target `TVRemoteWatch`:** application, platform watchOS 10.0, sources `TVRemote/watchOS`, `TVRemote/WatchCore`, `TVRemote/Shared/Theme.swift` and the watch assets; bundle id `com.nakomis.tvremote.watchkitapp`. Info.plist: `WKApplication` true, `WKRunsIndependentlyOfCompanionApp` true, `WKCompanionAppBundleIdentifier` `com.nakomis.tvremote`, `TVServiceToken` `$(TV_SERVICE_TOKEN)`. Add it as a dependency of `TVRemote`, so it is embedded. The icon is `docs/icon/source-1024.png`.
 - [ ] **Step 2: Token.** `Watch.xcconfig` contains `TV_SERVICE_TOKEN =` and `#include? "Watch.local.xcconfig"`. The script writes that git-ignored file from SSM. Run `git check-ignore` on it before the first fetch. The base URL is a Swift constant, because `//` starts a comment in an xcconfig.
 - [ ] **Step 3: Views.** A 3×3 grid filling the space below the clock, 4 pt gaps, `Theme` colours, OK in the accent colour. Symbols where one exists, text for OK, `HDMI 4` and `PS5`. Mute's symbol follows `muted`; Power is green when on, pulsing while waking, grey when off. Disabled buttons at 0.35 opacity. `message` shows over the grid for 2 seconds.
-- [ ] **Step 4: Input.** Repeating buttons use `onLongPressGesture(minimumDuration: .infinity, perform: {}, onPressingChanged:)` to drive `HoldRepeater`; the rest are plain `Button`s. Each has an accessibility label, and repeating ones an accessibility action. Click haptic on each touch, failure haptic when `failureCount` changes. Leaving `.active` ends any hold and stops polling; returning refreshes at once.
+- [ ] **Step 4: Input.** Repeating buttons use `onLongPressGesture(minimumDuration: .infinity, perform: {}, onPressingChanged:)` to drive `HoldRepeater`; the rest are plain `Button`s. Each has an accessibility label, and repeating ones an accessibility action. The grid is focusable and uses `digitalCrownRotation` with a detent per click and the system's haptics; the whole-number change since the last event goes to `turnCrown(by:)`, and turning the crown towards the top of the watch must mean up (check on the real watch). Click haptic on each touch, failure haptic when `failureCount` changes. Leaving `.active` ends any hold and stops polling; returning refreshes at once.
 - [ ] **Step 5:** Build `TVRemoteWatch` for the simulator, and `TVRemote` and `TVRemoteMac` as before. Add the watch build to CI, with no token. Expected: all succeed.
 - [ ] **Step 6:** Screenshot both pages on the 42 mm and 49 mm simulators. Nothing clipped, every label legible. Attach them to the PR.
 - [ ] **Step 7:** Commit `feat(watch): the 3x3 remote`.
@@ -328,6 +330,7 @@ struct TVServiceClient: TVService { init(baseURL: URL, token: String, session: U
 - [ ] **Step 3: Acceptance on Martin's watch**, on home Wi-Fi with the iPhone's Wi-Fi and Bluetooth turned off in **Settings** (not Control Centre):
   - [ ] Every button on both pages does what it says.
   - [ ] Holding volume and an arrow repeats, and stops on release.
+  - [ ] The crown changes the volume on page 2 and scrolls a long list on page 1, the right way round, and stops promptly.
   - [ ] Power turns the LG off, and on again from standby.
   - [ ] Turning the LG on with its own remote shows up on the watch.
   - [ ] With Wi-Fi off on the watch too, a tap gives a message, not a hang.
