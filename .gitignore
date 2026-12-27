@@ -37,3 +37,7 @@ lcov.info
 
 # probe.py caches the TV pairing key here
 scripts/.client-key
+
+# The TV service
+server/node_modules/
+server/state/

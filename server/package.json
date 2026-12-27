@@ -1,0 +1,25 @@
+{
+  "name": "tv-remote-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Presses buttons on the television on behalf of clients that cannot reach it themselves",
+  "license": "CC0-1.0",
+  "type": "module",
+  "packageManager": "pnpm@11.5.1",
+  "engines": {
+    "node": ">=25"
+  },
+  "scripts": {
+    "start": "node src/main.ts",
+    "test": "node --test 'test/**/*.test.ts'",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/ws": "^8.18.2",
+    "typescript": "^7.1.2"
+  }
+}
