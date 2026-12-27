@@ -32,14 +32,14 @@ struct GridView: View {
         .animation(.easeOut(duration: 0.15), value: controller.message)
         .focusable()
         .focused($crownFocused)
-        // Whole clicks only, and far more of them than anyone will turn.
+        // Whole clicks only, round and round.
         .digitalCrownRotation(
-            detent: $crown, from: -1_000_000, through: 1_000_000, by: 1,
-            sensitivity: .low, isContinuous: false, isHapticFeedbackEnabled: true
+            detent: $crown, from: 0, through: Double(CrownDial.positions - 1), by: 1,
+            sensitivity: .low, isContinuous: true, isHapticFeedbackEnabled: true
         )
         .digitalCrownAccessory(.hidden)
         .onChange(of: crown) { old, new in
-            let clicks = Int((new - old).rounded())
+            let clicks = CrownDial.clicks(from: old, to: new)
             Task { await controller.turnCrown(by: clicks) }
         }
         .onChange(of: controller.failureCount) {
