@@ -1,0 +1,11 @@
+[
+  {
+    "id": "lg",
+    "name": "LG",
+    "type": "lg",
+    "host": "172.29.0.19",
+    "mac": "20:28:bc:bb:5d:60",
+    "broadcast": "172.29.255.255",
+    "inputs": { "hdmi4": "HDMI_4", "ps5": "HDMI_3" }
+  }
+]
