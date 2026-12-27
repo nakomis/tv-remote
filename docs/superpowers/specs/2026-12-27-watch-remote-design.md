@@ -1,6 +1,6 @@
 # Apple Watch remote: design
 
-Status: draft, awaiting Martin's approval.
+Status: approved by Martin on 27 Dec 2026, with hold-to-switch moved to Next.
 
 "Decided" means Martin said so. "Proposed" is Claude's call, open to correction.
 
@@ -66,8 +66,13 @@ Watch --HTTPS--> front door (Mace) --HTTP--> tv-remote service (Rey) --SSAP/WoL-
 - Each tap gives an immediate haptic. A failed request gives the failure haptic
   and a brief message over the grid. Failed presses are not retried or queued: a
   late "down" is worse than a lost one.
-- Holding a button does not repeat it, because hold is reserved for switching
-  TVs (below).
+- **Holding an arrow or a volume button repeats it (decided).** Proposed: the
+  first press goes at once, repeats start after 0.4 seconds and then run at up to
+  about 7 a second. Only one request is in flight at a time, so a slow network
+  slows the repeat rather than building a backlog that overshoots after release.
+  Release, a failure, or the app leaving the foreground stops it.
+- Other buttons fire once however long they are held. Holding Next is reserved
+  for switching TVs (below) and does nothing in the first version.
 - The app reads the state when it opens, after each non-navigation press, and
   every 5 seconds while in the foreground. It does nothing in the background.
 - Mute shows whether the TV is muted. Power shows off, waking or on. While the
@@ -151,8 +156,8 @@ What that phase adds:
 
 - **Automatic choice (decided):** when the app opens, if exactly one TV is on,
   use it. Proposed: if both or neither are on, use the last one used.
-- **Click and hold (decided):** holding anywhere on the screen opens the list of
-  TVs. The hold must not also press the button beneath it.
+- **Click and hold (decided):** holding Next, on either page, opens the list of
+  TVs. The hold must not also turn the page.
 - Proposed: a manual choice lasts until the app is next opened, and the TV's
   name appears briefly whenever the selection changes.
 
@@ -160,7 +165,8 @@ What that phase adds:
 
 - Service: unit tests for the button mapping, state and auth, against a fake
   driver. The real LG is checked by hand, as `scripts/probe.py` does now.
-- Watch: Swift Testing for the page model, API client and state handling.
+- Watch: Swift Testing for the page model, API client, state handling and
+  hold-to-repeat (timing, one request at a time, stops on release).
 - Acceptance: every button on a real watch, with the iPhone's Wi-Fi and
   Bluetooth turned off in Settings, including power on from standby.
 - Exposure: from outside the network, a request for `tv.home.nakomis.com` sent to
