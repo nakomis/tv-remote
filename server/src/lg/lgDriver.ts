@@ -26,6 +26,10 @@ interface Options {
   pollMs?: number;
   wakePollMs?: number;
   wakeTimeoutMs?: number;
+  /** For this long after waking the TV, losing it again means it was still shutting down. */
+  wakeSettleMs?: number;
+  /** Limit on connecting and registering. Keep it under `pollMs`. */
+  attemptTimeoutMs?: number;
   requestTimeoutMs?: number;
   wake?: (mac: string, broadcast: string) => Promise<void>;
   log?: (message: string) => void;
@@ -58,7 +62,10 @@ export class LgDriver implements TvDriver {
   #ticking: Promise<void> | undefined;
   #timer: NodeJS.Timeout | undefined;
   #wakeDeadline = 0;
-  #saidUnpaired = false;
+  #wakeSettles = 0;
+  /** Remembered in case the store cannot set the key aside: offering it again would prompt again. */
+  #rejectedKey: string | undefined;
+  #lastFailure: string | undefined;
   /** Navigation presses go out one behind another, to keep their order. */
   #navigation: Promise<unknown> = Promise.resolve();
 
@@ -71,9 +78,11 @@ export class LgDriver implements TvDriver {
       pollMs: 5000,
       wakePollMs: 2000,
       wakeTimeoutMs: 30_000,
+      wakeSettleMs: 10_000,
+      attemptTimeoutMs: 4000,
       requestTimeoutMs: 8000,
       wake,
-      log: (message) => console.log(`${config.id}: ${message}`),
+      log: (message) => console.log(`${new Date().toISOString()} ${config.id}: ${message}`),
       ...options,
     };
   }
@@ -125,12 +134,14 @@ export class LgDriver implements TvDriver {
         // The TV may hang up before it replies, which is success.
         if (this.#client === client) throw error;
       }
+      this.#wakeSettles = 0;
       this.#disconnect();
       return;
     }
 
     this.#power = 'waking';
     this.#wakeDeadline = Date.now() + this.#options.wakeTimeoutMs;
+    this.#wakeSettles = Date.now() + this.#options.wakeSettleMs;
     try {
       await this.#options.wake(this.#config.mac, this.#config.broadcast);
     } catch (error) {
@@ -146,14 +157,27 @@ export class LgDriver implements TvDriver {
   #tick(): void {
     if (!this.#running || this.#ticking) return;
     clearTimeout(this.#timer);
+    const started = Date.now();
     this.#ticking = this.#check()
       .catch((error: unknown) => this.#options.log(`check failed: ${message(error)}`))
       .finally(() => {
         this.#ticking = undefined;
         if (!this.#running) return;
-        const delay = this.#power === 'waking' ? this.#options.wakePollMs : this.#options.pollMs;
-        this.#timer = setTimeout(() => this.#tick(), delay);
+        // From the start of the check, so a slow failure does not delay the next.
+        const interval = this.#power === 'waking' ? this.#options.wakePollMs : this.#options.pollMs;
+        this.#timer = setTimeout(() => this.#tick(), Math.max(0, started + interval - Date.now()));
       });
+  }
+
+  /** The connection ended without anyone here asking for that. */
+  #lost(): void {
+    this.#disconnect();
+    // Turned off then straight on: the TV answers while still on its way down,
+    // so the wake appears to work and then the TV goes. Carry on waking it.
+    if (Date.now() < this.#wakeSettles) {
+      this.#power = 'waking';
+      this.#tick();
+    }
   }
 
   async #check(): Promise<void> {
@@ -163,7 +187,7 @@ export class LgDriver implements TvDriver {
       try {
         this.#powerReported(client, await client.request(POWER_STATE));
       } catch {
-        if (this.#client === client) this.#disconnect();
+        if (this.#client === client) this.#lost();
       }
       return;
     }
@@ -182,15 +206,15 @@ export class LgDriver implements TvDriver {
     const key = await this.#keys.load();
     if (key === undefined) {
       // Connecting without a key would put the prompt on the TV every time.
-      if (!this.#saidUnpaired) this.#options.log('not paired: run pair.ts');
-      this.#saidUnpaired = true;
-      return false;
+      this.#rejectedKey = undefined;
+      return this.#failed('not paired: run pair.ts');
     }
-    this.#saidUnpaired = false;
+    if (key === this.#rejectedKey) return false;
 
-    const { url, requestTimeoutMs } = this.#options;
+    const { url, requestTimeoutMs, attemptTimeoutMs } = this.#options;
     const client = new SsapClient({ url, requestTimeoutMs, pairingTimeoutMs: requestTimeoutMs });
     this.#connecting = client;
+    const deadline = setTimeout(() => client.close(), attemptTimeoutMs);
     let prompted = false;
     try {
       const current = await client.connect(key, () => {
@@ -200,23 +224,27 @@ export class LgDriver implements TvDriver {
       if (current !== key) await this.#keys.save(current);
       if (!isAwake(await client.request(POWER_STATE)) || !this.#running) {
         client.close();
-        return false;
+        return this.#failed('the TV is in standby');
       }
     } catch (error) {
       client.close();
       if (prompted || error instanceof RejectedError) {
-        this.#options.log('the TV rejected the pairing key: run pair.ts');
+        this.#rejectedKey = key;
+        this.#failed('the TV rejected the pairing key: run pair.ts');
         await this.#keys.reject();
+        return false;
       }
-      return false;
+      return this.#failed(`cannot connect: ${message(error)}`);
     } finally {
+      clearTimeout(deadline);
       this.#connecting = undefined;
     }
 
     this.#client = client;
     this.#power = 'on';
+    this.#lastFailure = undefined;
     client.onClose = () => {
-      if (this.#client === client) this.#disconnect();
+      if (this.#client === client) this.#lost();
     };
     client.subscribe(POWER_STATE, (payload) => this.#powerReported(client, payload));
     client.subscribe(VOLUME, (payload) => {
@@ -224,6 +252,13 @@ export class LgDriver implements TvDriver {
     });
     this.#options.log('connected');
     return true;
+  }
+
+  /** Logs a reason once, not every few seconds all night. */
+  #failed(reason: string): false {
+    if (reason !== this.#lastFailure) this.#options.log(reason);
+    this.#lastFailure = reason;
+    return false;
   }
 
   #disconnect(): void {
@@ -238,7 +273,7 @@ export class LgDriver implements TvDriver {
   }
 
   #powerReported(client: SsapClient, payload: { state?: unknown }): void {
-    if (this.#client === client && !isAwake(payload)) this.#disconnect();
+    if (this.#client === client && !isAwake(payload)) this.#lost();
   }
 
   #volumeReported(payload: VolumePayload): void {
@@ -275,6 +310,10 @@ export class LgDriver implements TvDriver {
     const { socketPath } = await client.request(POINTER_SOCKET);
     if (typeof socketPath !== 'string') throw new Error('The TV offered no button socket');
     await this.#pointer.connect(socketPath);
+    if (this.#client !== client) {
+      this.#pointer.close();
+      throw new TvOffError('The TV went off');
+    }
   }
 }
 

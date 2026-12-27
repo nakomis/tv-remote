@@ -1,5 +1,6 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
 
 interface Frame { type: string; id: string; uri: string; payload?: Record<string, unknown> }
@@ -18,6 +19,17 @@ export class FakeTv {
   /** Older webOS sends volume fields at the top level instead of in `volumeStatus`. */
   flatVolume = false;
   refuseConnections = false;
+  /** Accept the TCP connection and then say nothing, as a TV part-way through starting may. */
+  ignoreUpgrades = false;
+  /** While true, button sockets wait in `heldPointers` for the test to open them. */
+  holdPointers = false;
+  heldPointers: (() => void)[] = [];
+  /** When each connection attempt arrived. */
+  attempts: number[] = [];
+  /** Never answer a registration. */
+  ignoreRegistration = false;
+  /** The error a registration gets when its key is wrong. */
+  registrationError = '401 invalid client key';
   /** Some sets answer an unknown key with the prompt rather than an error. */
   promptForStaleKeys = false;
   /** Requests to these URIs are recorded but never answered. */
@@ -28,23 +40,34 @@ export class FakeTv {
 
   #http: Server = createServer();
   #wss = new WebSocketServer({ noServer: true });
+  #ignored = new Set<Duplex>();
   #control = new Set<WebSocket>();
   #pointers = new Set<WebSocket>();
   #subscriptions: { socket: WebSocket; id: string; uri: string }[] = [];
 
   async start(): Promise<void> {
     this.#http.on('upgrade', (request, socket, head) => {
+      this.attempts.push(performance.now());
       if (this.refuseConnections) return socket.destroy();
-      this.#wss.handleUpgrade(request, socket, head, (ws) => {
-        if (request.url === '/pointer') this.#acceptPointer(ws);
+      if (this.ignoreUpgrades) {
+        this.#ignored.add(socket);
+        socket.on('error', () => {});
+        return;
+      }
+      const isPointer = request.url === '/pointer';
+      const open = () => this.#wss.handleUpgrade(request, socket, head, (ws) => {
+        if (isPointer) this.#acceptPointer(ws);
         else this.#acceptControl(ws);
       });
+      if (isPointer && this.holdPointers) this.heldPointers.push(open);
+      else open();
     });
     await new Promise<void>((resolve) => this.#http.listen(0, '127.0.0.1', resolve));
   }
 
   async stop(): Promise<void> {
     this.dropAll();
+    for (const socket of this.#ignored) socket.destroy();
     this.#http.closeAllConnections();
     await new Promise((resolve) => this.#http.close(resolve));
   }
@@ -60,6 +83,7 @@ export class FakeTv {
     this.dropPointer();
     for (const socket of this.#control) socket.terminate();
   }
+  sendRaw(text: string): void { for (const socket of this.#control) socket.send(text); }
   emitVolume(): void { this.#emit('ssap://audio/getVolume'); }
   emitPower(): void { this.#emit('ssap://com.webos.service.tvpower/power/getPowerState'); }
 
@@ -89,13 +113,14 @@ export class FakeTv {
 
     if (frame.type === 'register') {
       this.registrations++;
+      if (this.ignoreRegistration) return;
       const key = frame.payload?.['client-key'];
       if (key === undefined) {
         this.prompts++;
         reply({ type: 'response', payload: { pairingType: 'PROMPT', returnValue: true } });
       } else if (key !== this.validKey) {
         if (!this.promptForStaleKeys) {
-          return reply({ type: 'error', error: '401 invalid client key', payload: {} });
+          return reply({ type: 'error', error: this.registrationError, payload: {} });
         }
         this.prompts++;
         return reply({ type: 'response', payload: { pairingType: 'PROMPT', returnValue: true } });

@@ -32,6 +32,25 @@ test('a stale key is rejected', async () => {
   await assert.rejects(client.connect('stale'), RejectedError);
 });
 
+test('only an authorisation error condemns the key', async () => {
+  tv.registrationError = '500 internal error';
+  await assert.rejects(client.connect('stale'), (error) => !(error instanceof RejectedError));
+});
+
+test('closing abandons a connection that is still opening', async () => {
+  tv.ignoreUpgrades = true;
+  const connecting = client.connect('valid-key');
+  await until(() => tv.attempts.length === 1);
+  client.close();
+  await assert.rejects(connecting);
+});
+
+test('survives frames that are not objects', async () => {
+  await client.connect('valid-key');
+  for (const frame of ['null', '7', '"text"', '[]', 'not json', '{"payload":null}']) tv.sendRaw(frame);
+  assert.equal((await client.request('ssap://test/first')).echo, 'ssap://test/first');
+});
+
 test('a refused connection is a failure, but not a rejection', async () => {
   tv.refuseConnections = true;
   await assert.rejects(client.connect('valid-key'), (error) => !(error instanceof RejectedError));

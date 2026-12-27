@@ -246,3 +246,122 @@ test('stopping closes the connection for good', async () => {
   await sleep(POLL * 3);
   assert.equal(tv.controlConnections, 0);
 });
+
+const replaceDriver = async (options: object) => {
+  await driver.stop();
+  driver = new LgDriver(CONFIG, keys, {
+    url: tv.url, pollMs: POLL, wakePollMs: 5, wakeTimeoutMs: 300, requestTimeoutMs: 60,
+    wake: async (mac, broadcast) => { wakes.push(`${mac} ${broadcast}`); },
+    log: (line) => logged.push(line), ...options,
+  });
+};
+let logged: string[] = [];
+beforeEach(() => { logged = []; });
+
+test('a TV that swallows connections does not slow the polling', async () => {
+  await replaceDriver({ pollMs: 100, attemptTimeoutMs: 80 });
+  tv.ignoreUpgrades = true;
+  driver.start();
+  await until(() => tv.attempts.length === 5);
+  const elapsed = tv.attempts[4]! - tv.attempts[0]!;
+  assert.ok(elapsed < 600, `four polls of 100 ms took ${elapsed} ms`);
+});
+
+test('a TV that ignores registration is given up on promptly', async () => {
+  await replaceDriver({ attemptTimeoutMs: 30, requestTimeoutMs: 5000 });
+  tv.ignoreRegistration = true;
+  driver.start();
+  await until(() => tv.registrations >= 2);
+  tv.ignoreRegistration = false;
+  await until(() => power() === 'on');
+});
+
+test('turning on again while the TV is still shutting down keeps trying', async () => {
+  await turnedOn();
+  await driver.press('power');
+  await driver.press('power');
+  // Still "Active" on its way down, so the press seems to have worked at once.
+  await until(() => power() === 'on');
+  wakes = [];
+  tv.powerState = 'Active Standby';
+  tv.emitPower();
+  await until(() => power() === 'waking');
+  await until(() => wakes.length > 0, 'another wake packet');
+  tv.powerState = 'Active';
+  await until(() => power() === 'on');
+});
+
+test('once the TV has settled, turning it off elsewhere does not wake it again', async () => {
+  await replaceDriver({ wakeSettleMs: 20 });
+  driver.start();
+  await driver.press('power');
+  await until(() => power() === 'on');
+  await sleep(30);
+  wakes = [];
+  tv.powerState = 'Suspend';
+  tv.emitPower();
+  await until(() => power() === 'off');
+  await sleep(POLL * 3);
+  assert.equal(power(), 'off');
+  assert.deepEqual(wakes, []);
+});
+
+test('pressing power off cancels the wake', async () => {
+  tv.refuseConnections = true;
+  driver.start();
+  await driver.press('power');
+  tv.refuseConnections = false;
+  await until(() => power() === 'on');
+  wakes = [];
+  tv.powerState = 'Active Standby';
+  await driver.press('power');
+  await sleep(POLL * 3);
+  assert.equal(power(), 'off');
+  assert.deepEqual(wakes, []);
+});
+
+test('prompts once even if the rejected key cannot be set aside', async () => {
+  keys.key = 'stale';
+  keys.reject = async () => { throw new Error('read-only disk'); };
+  tv.promptForStaleKeys = true;
+  driver.start();
+  await until(() => tv.prompts === 1);
+  await sleep(POLL * 6);
+  assert.equal(tv.prompts, 1);
+  keys.key = 'valid-key';
+  await until(() => power() === 'on');
+});
+
+test('a passing fault while registering does not cost the key', async () => {
+  tv.registrationError = '500 internal error';
+  tv.validKey = 'not yet';
+  driver.start();
+  await until(() => tv.registrations >= 2);
+  assert.equal(keys.rejections, 0);
+  tv.validKey = 'valid-key';
+  await until(() => power() === 'on');
+});
+
+test('logs why it cannot connect, once per reason', async () => {
+  await replaceDriver({});
+  tv.registrationError = '500 internal error';
+  tv.validKey = 'not yet';
+  driver.start();
+  await until(() => tv.registrations >= 4);
+  assert.equal(logged.filter((line) => line.includes('500 internal error')).length, 1);
+});
+
+test('a button socket that opens after the TV has gone is not kept', async () => {
+  await turnedOn();
+  tv.holdPointers = true;
+  const press = driver.press('up');
+  await until(() => tv.heldPointers.length === 1);
+  tv.powerState = 'Suspend';
+  tv.emitPower();
+  await until(() => power() === 'off');
+  tv.heldPointers[0]!();
+  await assert.rejects(press);
+  await sleep(10);
+  assert.equal(tv.pointerConnections, 0);
+  assert.deepEqual(tv.buttons, []);
+});

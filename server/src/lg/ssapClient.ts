@@ -1,7 +1,7 @@
 import { WebSocket } from 'ws';
 import { registerPayload } from './handshake.ts';
 
-/** The TV refused to register us: the key is stale, or someone declined the prompt. */
+/** The TV refuses this key, or someone declined the prompt. Other faults are plain errors. */
 export class RejectedError extends Error {}
 
 // Replies vary by request, and only the caller knows the shape.
@@ -28,6 +28,7 @@ export class SsapClient {
   readonly #pairingTimeoutMs: number;
   readonly #pending = new Map<string, Waiter>();
   readonly #subscriptions = new Map<string, (payload: Payload) => void>();
+  readonly #abort = new AbortController();
   #socket: WebSocket | undefined;
   #nextId = 0;
 
@@ -39,7 +40,7 @@ export class SsapClient {
 
   /** Connects and registers. Without a key, the TV shows its pairing prompt. */
   async connect(clientKey?: string, onPrompt?: () => void): Promise<string> {
-    const socket = await openTvSocket(this.#url);
+    const socket = await openTvSocket(this.#url, this.#abort.signal);
     this.#socket = socket;
     socket.on('message', (data) => this.#receive(String(data), onPrompt));
     socket.on('close', () => this.#lost(socket));
@@ -61,7 +62,9 @@ export class SsapClient {
     this.#socket?.send(JSON.stringify({ type: 'subscribe', id, uri }), () => {});
   }
 
+  /** Also abandons a connection that is still opening. */
   close(): void {
+    this.#abort.abort();
     const socket = this.#socket;
     this.#socket = undefined;
     this.#abandon();
@@ -93,12 +96,13 @@ export class SsapClient {
   }
 
   #receive(text: string, onPrompt?: () => void): void {
-    let frame: { id?: string; type?: string; error?: string; payload?: Payload };
+    let frame: { id?: string; type?: string; error?: string; payload?: Payload } | null;
     try {
       frame = JSON.parse(text);
     } catch {
       return;
     }
+    if (typeof frame !== 'object' || frame === null) return;
     const id = frame.id ?? '';
     const payload = frame.payload ?? {};
     const waiter = this.#pending.get(id);
@@ -106,7 +110,7 @@ export class SsapClient {
 
     if (frame.type === 'error') {
       const reason = frame.error ?? 'The TV refused';
-      waiter?.reject(registering ? new RejectedError(reason) : new Error(reason));
+      waiter?.reject(registering && /^40[13]\b/.test(reason) ? new RejectedError(reason) : new Error(reason));
       return;
     }
     this.#subscriptions.get(id)?.(payload);
@@ -138,12 +142,15 @@ export class SsapClient {
  * Opens a WebSocket to the TV. Its certificate is self-signed, so it cannot be
  * verified. That exception applies to these sockets and nothing else.
  */
-export function openTvSocket(url: string): Promise<WebSocket> {
+export function openTvSocket(url: string, signal?: AbortSignal): Promise<WebSocket> {
   return new Promise((resolve, reject) => {
     const socket = new WebSocket(url, { rejectUnauthorized: false, handshakeTimeout: CONNECT_TIMEOUT_MS });
     // Stays attached: an 'error' with no listener would end the process. After
     // opening, 'close' always follows and carries the news.
     socket.on('error', reject);
+    signal?.addEventListener('abort', () => {
+      if (socket.readyState === WebSocket.CONNECTING) socket.terminate();
+    }, { once: true });
     socket.once('open', () => resolve(socket));
   });
 }
