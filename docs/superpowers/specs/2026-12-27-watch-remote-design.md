@@ -127,7 +127,7 @@ decision; proposed: the service does not run on a stand-in.
 ## Second TV (later, but allowed for now)
 
 NakTV's docs describe a Sony BRAVIA KD-49XH81 on Android TV (API 28) at
-`172.29.0.13`. **Assumed to be the bedroom TV.** It does not speak SSAP. Sony
+`172.29.0.13`, which Martin confirms is the bedroom TV. It does not speak SSAP. Sony
 sets offer an HTTP control interface using a pre-shared key; whether this one
 does everything needed is untested and is the first job of that phase.
 
