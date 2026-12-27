@@ -64,7 +64,8 @@ Watch --HTTPS--> front door (Mace) --HTTP--> tv-remote service (Rey) --SSAP/WoL-
   change.
 - The grid fills the screen. Always dark, using the existing `Theme.swift`.
 - Each tap gives an immediate haptic. A failed request gives the failure haptic
-  and a brief message over the grid. Failed presses are not retried or queued: a
+  and a brief message over the grid. Presses are sent one at a time, in the order
+  tapped. A failed press is not retried, and it discards any still waiting: a
   late "down" is worse than a lost one.
 - **Holding an arrow or a volume button repeats it (decided).** Proposed: the
   first press goes at once, repeats start after 0.4 seconds and then run at up to
@@ -85,14 +86,16 @@ app but marked as able to run independently. Minimum watchOS 10.
 ## Service
 
 - TypeScript on Node, as Cthulhu is, in `server/` in this repo. One container,
-  host networking (Wake-on-LAN is a broadcast), port 9130 (builder to confirm
-  that it is free on Rey).
+  host networking (Wake-on-LAN is a broadcast), port 9140 (9130 is ATC's on
+  Mace, so avoided for clarity).
 - Holds the SSAP connection and pointer socket open, reconnecting every 5
   seconds while the TV is unreachable. The pitfalls recorded in this repo's
   `CLAUDE.md` and Swift sources apply: port 3001 with a self-signed certificate,
   dropped idle pointer sockets, `volumeStatus` nesting, the permission list in
   `SSAPHandshake`, and the /16 broadcast address.
-- Stores its own pairing key on a persistent volume. The TV prompts once.
+- Stores its own pairing key on a persistent volume. The TV prompts once, when
+  pairing is run by hand. Without a valid key the service stays idle, because
+  retrying would put the prompt on the TV over and over.
 
 ### API
 
