@@ -110,10 +110,19 @@ id, never by label.
 ### Security
 
 - `tv.home.nakomis.com` on the front door, forwarding only `/api/`.
+- **Its own DNS record: `tv.home` → `172.29.0.3`** (Mace), beside the `*.home`
+  wildcard in `home-infra-stack.ts`. The wildcard points at the public address,
+  so without this the watch would go out through the router and back, and could
+  arrive with an address the allowlist rejects. The existing wildcard
+  certificate already covers the name. Private addresses do survive the home DNS
+  (checked from the Mac, 27 Dec 2026).
+- The router still forwards port 443 to Mace, so someone outside could ask for
+  this hostname. The vhost therefore accepts only `172.29.0.0/16` and denies
+  the router itself (`172.29.0.1`), in case it rewrites outside traffic to its
+  own address.
 - The front door normally requires a client certificate. This path is exempt, as
   OctoPrint's `/api/` is, because installing one on a watch is awkward. In
-  exchange the service requires a bearer token on every `/api/` call, and the
-  vhost accepts only `172.29.0.0/16`.
+  exchange the service requires a bearer token on every `/api/` call.
 - The token lives in SSM. Ansible gives it to the service; a git-ignored
   xcconfig gives it to the watch build. Rotating it means reinstalling the app.
 
@@ -154,6 +163,8 @@ What that phase adds:
 - Watch: Swift Testing for the page model, API client and state handling.
 - Acceptance: every button on a real watch, with the iPhone's Wi-Fi and
   Bluetooth turned off in Settings, including power on from standby.
+- Exposure: from outside the network, a request for `tv.home.nakomis.com` sent to
+  the public address must get 403, with and without the token.
 
 ## Left to the builder
 
