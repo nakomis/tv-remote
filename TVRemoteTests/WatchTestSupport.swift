@@ -16,10 +16,22 @@ final class FakeService: TVService {
     var holding = false
     private var held: [CheckedContinuation<Void, Never>] = []
 
+    /// Like `holding`, for refreshes. Each answers with the TV as it was when asked.
+    var holdingRefreshes = false
+    private var heldRefreshes: [CheckedContinuation<Void, Never>] = []
+
     func tvs() async throws -> [WatchTV] {
         refreshes += 1
-        if let tvsError { throw tvsError }
-        return tv.map { [$0] } ?? []
+        let answer = tv, error = tvsError
+        if holdingRefreshes { await withCheckedContinuation { heldRefreshes.append($0) } }
+        if let error { throw error }
+        return answer.map { [$0] } ?? []
+    }
+
+    func releaseRefreshes() {
+        holdingRefreshes = false
+        heldRefreshes.forEach { $0.resume() }
+        heldRefreshes = []
     }
 
     func press(_ button: String, on tvID: String) async throws {

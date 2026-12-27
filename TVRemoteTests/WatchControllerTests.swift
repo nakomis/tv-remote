@@ -77,12 +77,43 @@ struct WatchControllerTests {
         #expect(controller.message == nil)
     }
 
-    @Test("Asks more often while the TV wakes")
+    @Test("Asks more often while the TV wakes, or while out of touch")
     func polling() async {
+        #expect(controller.pollInterval == .seconds(1))
+        await controller.refresh()
         #expect(controller.pollInterval == .seconds(5))
         service.tv = .sample(.waking)
         await controller.refresh()
         #expect(controller.pollInterval == .seconds(2))
+        service.tvsError = ServiceError.unreachable
+        await controller.refresh()
+        #expect(controller.pollInterval == .seconds(1))
+    }
+
+    @Test("A slow refresh does not overwrite a newer one", arguments: [nil, ServiceError.unreachable])
+    func staleRefresh(error: ServiceError?) async {
+        service.tvsError = error
+        service.holdingRefreshes = true
+        let slow = Task { await controller.refresh() }
+        await eventually { service.refreshes == 1 }
+        service.holdingRefreshes = false
+        service.tvsError = nil
+        service.tv = .sample(muted: true)
+        await controller.refresh()
+        service.releaseRefreshes()
+        await slow.value
+        #expect(controller.tv?.muted == true)
+        #expect(controller.message == nil)
+    }
+
+    @Test("A press that works shows the service is back")
+    func pressClearsConnectionMessage() async {
+        await controller.refresh()
+        service.tvsError = ServiceError.unreachable
+        await controller.refresh()
+        #expect(controller.message != nil)
+        #expect(await controller.tap(button("up")))
+        #expect(controller.message == nil)
     }
 
     // MARK: Presses

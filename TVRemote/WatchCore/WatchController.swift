@@ -26,6 +26,9 @@ final class WatchController {
     @ObservationIgnored private var clicks = 0
     @ObservationIgnored private var crownTask: Task<Void, Never>?
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
+    /// Counts refreshes, and which of them last had its answer used.
+    @ObservationIgnored private var refreshesStarted = 0
+    @ObservationIgnored private var newestAnswer = 0
     @ObservationIgnored private var messageTask: Task<Void, Never>?
 
     private static let mostClicksWaiting = 3
@@ -44,7 +47,11 @@ final class WatchController {
 
     var page: [PadButton?] { PadPages.all[pageIndex] }
 
-    var pollInterval: Duration { tv?.power == .waking ? .seconds(2) : .seconds(5) }
+    var pollInterval: Duration {
+        // Often just the watch's Wi-Fi still joining as the app opens.
+        if tv == nil || connectionMessage != nil { return .seconds(1) }
+        return tv?.power == .waking ? .seconds(2) : .seconds(5)
+    }
 
     func isEnabled(_ button: PadButton) -> Bool {
         switch button.action {
@@ -112,6 +119,7 @@ final class WatchController {
             failed(error)
             return false
         }
+        connectionMessage = nil
         // `sending` stays true while the turn passes on, so nobody can cut in.
         if queue.isEmpty { sending = false } else { queue.removeFirst().resume(returning: true) }
         if !Self.navigation.contains(name) { refreshSoon() }
@@ -133,13 +141,19 @@ final class WatchController {
     // MARK: - State
 
     func refresh() async {
+        refreshesStarted += 1
+        let number = refreshesStarted
         do {
             let tvs = try await service.tvs()
+            guard number > newestAnswer else { return }
+            newestAnswer = number
             tv = tvs.first { $0.id == tv?.id } ?? tvs.first
             connectionMessage = nil
         } catch is CancellationError {
             // The app went to the background part-way through.
         } catch {
+            guard number > newestAnswer else { return }
+            newestAnswer = number
             connectionMessage = (error as? ServiceError ?? .failed).message
         }
     }
