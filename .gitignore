@@ -41,3 +41,6 @@ scripts/.client-key
 # The TV service
 server/node_modules/
 server/state/
+
+# The TV service token, from scripts/fetch-watch-token.sh
+TVRemote/Resources/watchOS/Watch.local.xcconfig
