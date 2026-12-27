@@ -192,15 +192,24 @@ export class LgDriver implements TvDriver {
 
 **Files:** Create `server/tvs.json`, `server/src/config.ts`, `server/src/main.ts`, `server/src/pair.ts`, `server/Dockerfile`, `server/.dockerignore`, `server/README.md`, `server/test/config.test.ts`. Modify `.github/workflows/ci.yml`.
 
-**Interfaces — produces:** environment `API_TOKEN` (required), `PORT` (9140), `STATE_DIR` (`/state`); image entry point `node src/main.ts`; pairing command `node src/pair.ts lg`.
+**Interfaces — produces:** environment `API_TOKEN` (required), `PORT` (9140), `STATE_DIR` (`/state`); image entry point `node src/main.ts`; pairing command `node src/pair.ts lg`; `node src/pair.ts lg --import` instead saves a key read from standard input.
 
-- [ ] **Step 1: Write failing tests** for `loadConfig(env, tvsPath): Config` and `fileKeyStore(dir, id): KeyStore`: a missing token, or one that is not 64 hex characters, throws without quoting it; an unknown TV `type` throws; a saved key survives a new store and its file mode is 0600; `reject()` renames `lg.key` to `lg.key.rejected`.
+- [ ] **Step 1: Write failing tests** for `loadConfig(env, tvsPath): Config` and `fileKeyStore(dir, id): KeyStore`: a missing token, or one that is not 64 hex characters, throws without quoting it; an unknown TV `type` throws; a saved key survives a new store and its file mode is 0600; `reject()` renames `lg.key` to `lg.key.rejected`. Test `--import` too: a trimmed key is saved, an empty one exits non-zero and leaves any existing key alone.
 - [ ] **Step 2:** `pnpm test`. Expected: FAIL.
-- [ ] **Step 3: Implement.** `tvs.json` holds one entry: id `lg`, name `LG`, the Global Constraints values, inputs `HDMI_4` and `HDMI_3`. `main.ts` starts the drivers and stops cleanly on SIGTERM. `pair.ts` connects without a key, prints "Accept the prompt on the TV", and saves the key.
+- [ ] **Step 3: Implement.** `tvs.json` holds one entry: id `lg`, name `LG`, the Global Constraints values, inputs `HDMI_4` and `HDMI_3`. `main.ts` starts the drivers and stops cleanly on SIGTERM. `pair.ts` connects without a key, prints "Accept the prompt on the TV", and saves the key. With `--import` it reads the key from standard input, trims it, refuses an empty one, saves it without contacting the TV, and never prints it.
 - [ ] **Step 4: Dockerfile:** `node:25-bookworm-slim`, pnpm through corepack as in `cthulhu/docker/Dockerfile`, production dependencies only, `/state` created and owned by `node`, user `node`.
 - [ ] **Step 5: CI:** add a `server` job on `ubuntu-latest`: Node 25, install with a frozen lockfile, test, typecheck, `docker build server`.
 - [ ] **Step 6:** `pnpm test && pnpm typecheck && docker build --platform linux/amd64 -t tv-remote:dev server`. Expected: PASS.
-- [ ] **Step 7: Check against the real LG, with Martin present.** From the Mac, using a throwaway token and `STATE_DIR=server/state`: pair, start, then use `curl` to press `volume-up`, `volume-down`, `mute` twice, `home`, `exit`, `hdmi4`, `ps5`, then `power` off and on. Record what each did in the PR.
+- [ ] **Step 7: Check against the real LG, with Martin present.** From the Mac, using a throwaway token and `STATE_DIR=server/state`: import the Mac app's key, start, then use `curl` to press `volume-up`, `volume-down`, `mute` twice, `home`, `exit`, `hdmi4`, `ps5`, then `power` off and on. Record what each did in the PR.
+
+  The key goes straight through a pipe, never to the screen or a file in the repo. macOS will ask Martin to allow access to it:
+
+  ```bash
+  security find-generic-password -s com.nakomis.tvremote.clientkey -a '172.29.0.19#manifest2' -w \
+    | STATE_DIR=server/state node server/src/pair.ts lg --import
+  ```
+
+  Then, with the service still connected, open the Mac app and check that both control the TV and neither is disconnected or prompted. If they conflict, pair the service for itself and say so in the PR.
 - [ ] **Step 8:** Commit, push, open PR A `feat(server): TV control service for the watch`. Stop for review.
 
 ### Task 5: Deploy the service to Rey
@@ -242,7 +251,7 @@ export class LgDriver implements TvDriver {
 - [ ] **Step 5: After both PRs are merged, and with Martin's go-ahead:**
   1. Create the token: `aws ssm put-parameter --name /tv-remote/api-token --type SecureString --value "$(openssl rand -hex 32)" --region eu-west-2 --profile nakom.is-admin`.
   2. Deploy the DNS record by the repo's usual CDK route, Rey through midichlorian (`deploy(["rey"], tags=["tv-remote"])`), and Mace with `scripts/mace-ansible.sh --tags gateway`.
-  3. Pair: `ssh rey docker exec tv-remote node src/pair.ts lg`; Martin accepts the prompt.
+  3. Copy the key across, with the same `security … -w` command piped to `ssh rey docker exec -i tv-remote node src/pair.ts lg --import`. If Task 4 found that sharing conflicts, run `pair.ts lg` there without `--import`, and Martin accepts the prompt.
 - [ ] **Step 6: Verify.** From the LAN with the token: `GET https://tv.home.nakomis.com/api/tvs` gives 200, and 401 without it. From outside (a phone hotspot), `curl --resolve tv.home.nakomis.com:443:193.237.192.25 …/api/tvs` gives **403** with and without the token. If outside gets anything else, take the vhost down and stop.
 
 ### Task 7: Watch logic

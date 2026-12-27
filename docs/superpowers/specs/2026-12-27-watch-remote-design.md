@@ -93,9 +93,11 @@ app but marked as able to run independently. Minimum watchOS 10.
   `CLAUDE.md` and Swift sources apply: port 3001 with a self-signed certificate,
   dropped idle pointer sockets, `volumeStatus` nesting, the permission list in
   `SSAPHandshake`, and the /16 broadcast address.
-- Stores its own pairing key on a persistent volume. The TV prompts once, when
-  pairing is run by hand. Without a valid key the service stays idle, because
-  retrying would put the prompt on the TV over and over.
+- Reuses the Mac app's existing pairing key (Martin's suggestion), copied once
+  from the Mac's login keychain to a persistent volume on Rey, so the TV need not
+  prompt. If the TV will not accept it from a second client at the same time,
+  the service pairs for itself instead, with one prompt. Without a valid key it
+  stays idle, because retrying would put the prompt on the TV over and over.
 
 ### API
 
